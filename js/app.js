@@ -482,17 +482,50 @@ function setPreviewTrack(track) {
     if (btn) btn.style.display = track ? '' : 'none';
 }
 
-async function fetchAudioStream(videoId) {
-    if (!workerUrl) return null;
-    try {
-        const r = await fetch(
-            `${workerUrl.replace(/\/$/, '')}/?v=${videoId}`,
-            { signal: AbortSignal.timeout(5000) }
-        );
-        if (!r.ok) return null;
-        const { url } = await r.json();
-        return url || null;
-    } catch (_) { return null; }
+// Flux déjà résolus (ou en cours de résolution) par le Worker, pour que le
+// préchargement de la piste suivante évite un aller-retour au clic sur "suivant".
+const audioUrlCache = new Map(); // videoId -> Promise<url|null>
+
+function fetchAudioStream(videoId) {
+    if (!workerUrl) return Promise.resolve(null);
+    if (audioUrlCache.has(videoId)) return audioUrlCache.get(videoId);
+    const p = (async () => {
+        try {
+            const r = await fetch(
+                `${workerUrl.replace(/\/$/, '')}/?v=${videoId}`,
+                { signal: AbortSignal.timeout(3000) }
+            );
+            if (!r.ok) return null;
+            const { url } = await r.json();
+            return url || null;
+        } catch (_) { return null; }
+    })();
+    audioUrlCache.set(videoId, p);
+    if (audioUrlCache.size > 5) audioUrlCache.delete(audioUrlCache.keys().next().value);
+    return p;
+}
+
+// Devine quelle piste playNext() lancerait, sans modifier l'état (pour précharger en avance).
+function peekNextTrackIndex(pl) {
+    if (!pl?.tracks.length) return null;
+    if (repeatMode === 2) return state.trackIndex;
+    if (state.isShuffled && state.shuffleOrder.length) {
+        const n = (state.shufflePos + 1) % state.shuffleOrder.length;
+        if (n === 0 && repeatMode === 0) return null;
+        return state.shuffleOrder[n];
+    }
+    const next = (state.trackIndex + 1) % pl.tracks.length;
+    if (next === 0 && repeatMode === 0) return null;
+    return next;
+}
+
+function prefetchNextTrack() {
+    if (!workerUrl) return;
+    const pl = activePL();
+    const nextIdx = peekNextTrackIndex(pl);
+    if (nextIdx == null) return;
+    const track = pl.tracks[nextIdx];
+    if (track) fetchAudioStream(track.videoId);
 }
 
 const audioEl = new Audio();
@@ -1434,6 +1467,7 @@ async function loadVideo(videoId, durationSec) {
             if (ytBox) ytBox.style.display = 'none';
             audioEl.src = url;
             audioEl.play().catch(() => {});
+            prefetchNextTrack();
             return;
         }
     }
@@ -1451,6 +1485,7 @@ async function loadVideo(videoId, durationSec) {
         return;
     }
     ytPlayer.loadVideoById(videoId);
+    prefetchNextTrack();
 }
 
 function sendCmd(func) {
