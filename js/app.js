@@ -442,8 +442,9 @@ async function importPlaylist(listId) {
     if (!ytApiKey) { showToast('Clé API YouTube requise.'); return; }
     const pl = activePL(); if (!pl) return;
     showToast('Importation…');
-    let pageToken = '', count = 0;
-    const existing = new Set(pl.tracks.map(t => t.videoId));
+    let pageToken = '';
+    const existing  = new Set(pl.tracks.map(t => t.videoId));
+    const newTracks = []; // accumulées puis insérées en tête, dans l'ordre de la playlist importée
     try {
         do {
             const r = await fetch(
@@ -458,13 +459,14 @@ async function importPlaylist(listId) {
                 if (!vid || !title || title === 'Private video' || title === 'Deleted video') continue;
                 if (existing.has(vid)) continue;
                 existing.add(vid);
-                pl.tracks.push({ id: uid(), videoId: vid, title, duration: 0 });
-                count++;
+                newTracks.push({ id: uid(), videoId: vid, title, duration: 0 });
             }
             pageToken = data.nextPageToken || '';
         } while (pageToken);
+        prependTracks(pl, newTracks);
         if (state.isShuffled) resetShuffle(pl.tracks.length);
         save(); renderTracks();
+        const count = newTracks.length;
         showToast(`✓ ${count} piste${count > 1 ? 's' : ''} importée${count > 1 ? 's' : ''} !`);
     } catch (_) { showToast('Erreur lors de l\'importation.'); }
 }
@@ -784,10 +786,13 @@ function switchPlaylist(id) {
 
 // ── Track actions ─────────────────────────────────────────────────────────────
 // Ajoute une piste en tête de playlist (découverte → écoute rapide, pas en fin de file).
-function prependTrack(pl, track) {
-    pl.tracks.unshift(track);
+function prependTrack(pl, track) { prependTracks(pl, [track]); }
+
+function prependTracks(pl, newTracks) {
+    if (!newTracks.length) return;
+    pl.tracks.unshift(...newTracks);
     if (state.trackIndex >= 0 && activePL() === pl) {
-        state.trackIndex++;
+        state.trackIndex += newTracks.length;
         try {
             const last = JSON.parse(localStorage.getItem(LAST_TRACK_KEY) || 'null');
             if (last && last.profileId === state.activeProfileId && last.playlistId === pl.id) {
