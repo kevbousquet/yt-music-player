@@ -1,4 +1,4 @@
-const CACHE = 'ytplayer-v25';  // Incrémenté pour forcer la mise à jour
+const CACHE = 'ytplayer-v26';  // Incrémenté pour forcer la mise à jour
 const ASSETS = [
     '/yt-music-player/',
     '/yt-music-player/index.html',
@@ -6,6 +6,9 @@ const ASSETS = [
     '/yt-music-player/js/app.js',
     '/yt-music-player/manifest.json',
     '/yt-music-player/icons/icon.svg',
+    '/yt-music-player/icons/icon-192.png',
+    '/yt-music-player/icons/icon-512.png',
+    '/yt-music-player/icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', e => {
